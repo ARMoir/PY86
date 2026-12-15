@@ -28,6 +28,7 @@ def main():
     p.add_argument("--source", type=Path, required=True)
     p.add_argument("--report-dir", type=Path, required=True)
     p.add_argument("--allow-rejects", action="store_true")
+    p.add_argument("--compat-only", action="store_true", help="Exclude optional legacy performance experiments when preparing a preview port")
     args=p.parse_args()
     source=args.source.resolve()
     out=args.report_dir.resolve()
@@ -38,7 +39,11 @@ def main():
     entries=[]
     # Applying old core patch with rejects keeps every clean hunk, and
     # leaves explicit .rej files for each incompatible 1.29.0 context.
-    for name in PATCHES:
+    selected = PATCHES if not args.compat_only else tuple(
+        name for name in PATCHES if name not in (
+            "compat-strcache-v1.24.1.patch", "compat-lazyhash-v1.24.1.patch",
+            "compat-vmdecode-v1.24.1.patch"))
+    for name in selected:
         patch=HERE/name
         run=execute(["apply","--reject","--whitespace=nowarn",str(patch)],source)
         entries.append({"name":name,"exit":run.returncode,"diagnostic":run.stderr[-15000:]})
@@ -55,7 +60,7 @@ def main():
         target.parent.mkdir(parents=True,exist_ok=True)
         target.write_text(content)
         print("UNRESOLVED",name,len(content),"bytes")
-    data={"version":"1.29.0","sha":SHA,"patches":entries,
+    data={"version":"1.29.0","sha":SHA,"patches":entries,"compat_only":args.compat_only,
           "rejects":{k:len(v) for k,v in rejects.items()},
           "all_resolved":len(rejects)==0 and len(rebased)==10 and all(x["exit"]==0 for x in entries[1:])}
     (out/"patch-report.json").write_text(json.dumps(data,indent=2))

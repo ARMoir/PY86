@@ -38,17 +38,20 @@ jobs:
           grep -qx '#define MICROPY_VERSION_MAJOR 1' "$RUNNER_TEMP/mp130/py/mpconfig.h"
           grep -qx '#define MICROPY_VERSION_MINOR 30' "$RUNNER_TEMP/mp130/py/mpconfig.h"
           grep -qx '#define MICROPY_VERSION_MICRO 0' "$RUNNER_TEMP/mp130/py/mpconfig.h"
-          python ports/dos16/prepare_source_129.py --source "$RUNNER_TEMP/mp129" --report-dir "$report/stable-compat" 2>&1 | tee "$report/stable-compat.log"
+          python ports/dos16/prepare_source_129.py --source "$RUNNER_TEMP/mp129" --report-dir "$report/stable-compat" --compat-only 2>&1 | tee "$report/stable-compat.log"
           python ports/dos16/prepare_repl_autocomplete_129.py --source "$RUNNER_TEMP/mp129" 2>&1 | tee "$report/repl-compat.log"
           git -C "$RUNNER_TEMP/mp129" add -A
           git -C "$RUNNER_TEMP/mp129" diff --cached --binary --full-index > "$report/dos-compat.patch"
           # Preserve upstream implementation and surface conflicts, never silently drop a DOS hunk.
-          if ! git -C "$RUNNER_TEMP/mp130" apply --3way --index "$report/dos-compat.patch" 2>&1 | tee "$report/preview-compat.log"; then
+          if ! git -C "$RUNNER_TEMP/mp130" apply --3way --index --exclude=py/gc.c --exclude=py/objint.c "$report/dos-compat.patch" 2>&1 | tee "$report/preview-compat.log"; then
             git -C "$RUNNER_TEMP/mp130" status --short > "$report/conflicts.txt"
             git -C "$RUNNER_TEMP/mp130" diff > "$report/conflict-diff.txt"
             exit 1
           fi
+          python ports/dos16/prepare_source_130.py --source "$RUNNER_TEMP/mp130" 2>&1 | tee "$report/c16-preview.log"
+          git -C "$RUNNER_TEMP/mp130" add py/gc.c py/objint.c
           git -C "$RUNNER_TEMP/mp130" diff --cached --stat > "$report/preview-changes.txt"
+          git -C "$RUNNER_TEMP/mp130" diff --cached > "$report/preview-c16.patch"
           # The upstream GC scan table replaces the custom 1.29 scan-skip experiment.
           # Do not apply the pinned 1.29 GC, parser or upstream backport scripts here.
       - name: Install Open Watcom

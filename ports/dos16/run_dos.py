@@ -26,6 +26,19 @@ for f in (root / 'tests').iterdir():
         if len(f.stem) > 8 or len(f.suffix.lstrip('.')) > 3:
             raise SystemExit('DOS test filename exceeds 8.3: ' + f.name)
         shutil.copy2(f, stage / f.name)
+if a.core_version == '1.30.0-preview':
+    batch = (stage / 'RUN.BAT').read_text()
+    anchor = 'echo PASS > RESULT.TXT'
+    if batch.count(anchor) != 1:
+        raise SystemExit('Unexpected DOS regression batch layout')
+    checks = []
+    for heap in (24000, 48000, 60000):
+        checks.extend([f'set PY86_HEAP={heap}',
+                       f'py86 GC130.PY > GC{heap // 1000}.OUT',
+                       'if errorlevel 1 goto fail'])
+    checks.append('set PY86_HEAP=')
+    (stage / 'RUN.BAT').write_bytes(
+        batch.replace(anchor, '\n'.join(checks + [anchor])).replace('\n', '\r\n').encode('ascii'))
 shutil.copy2(root / 'build/py86.exe', stage / 'PY86.EXE')
 shutil.copy2(root / 'build/start86.exe', stage / 'START86.EXE')
 # Ensure the built-in datetime module is tested without the old shim.
@@ -167,6 +180,9 @@ required = {'CURSES.OUT': ['PASS curses_screen'],
             'SYSEXTXT.OUT': ['PASS sys_exit_message_before', 'PASS custom_exit_message'],
             'REPLEX.OUT': ['PASS repl_exit_before'],
             'REPLCODE.OUT': ['PASS repl_exit_code_before']}
+if a.core_version == '1.30.0-preview':
+    for heap in (24, 48, 60):
+        required[f'GC{heap}.OUT'] = ['PASS preview_gc_core']
 missing = [f + ': ' + token for f, tokens in required.items() for token in tokens
            if token not in logs.get(f, '')]
 

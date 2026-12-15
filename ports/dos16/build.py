@@ -19,7 +19,7 @@ p.add_argument('--core-version', choices=('1.24.1','1.29.0','1.30.0-preview'), d
                help='Pinned upstream MicroPython core; sets accurate DOS version text')
 p.add_argument('--only', default='')
 p.add_argument('--string-mode', choices=('original', 'char-cache', 'lazy-hash', 'both'),
-               default='both', help='String optimization (production default: both)')
+               default=None, help='String optimization (legacy default: both; preview: original)')
 p.add_argument('--resume', action='store_true')
 p.add_argument('--parser-alloc-mode',
                choices=('original', 'block512', 'block1024', 'block2048', 'geometric'),
@@ -51,6 +51,10 @@ p.add_argument('--vm-mode', choices=('baseline', 'fast-decode', 'compiler', 'far
 p.add_argument('--lookup-mode', choices=('off', 'map', 'attr', 'both'),
                default='map', help='Lookup optimizations (production default: map)')
 args = p.parse_args()
+if args.string_mode is None:
+    args.string_mode = 'original' if args.core_version == '1.30.0-preview' else 'both'
+if args.core_version == '1.30.0-preview' and (args.string_mode != 'original' or args.vm_mode != 'baseline'):
+    raise SystemExit('Preview uses the upstream string and VM implementations; use legacy core for custom optimization comparisons')
 src = args.source.resolve()
 wat = args.watcom.resolve()
 build = ROOT / 'build'
