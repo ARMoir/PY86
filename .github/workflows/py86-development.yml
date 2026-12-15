@@ -1,0 +1,114 @@
+name: PY86 development - MicroPython 1.30 preview
+
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: py86-development-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    if: github.ref == 'refs/heads/development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare isolated preview source and port compatibility patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ports/dos16/build/dev130
+          report="$PWD/ports/dos16/build/dev130"
+          stable=0fd6c573ea815774668bbb16b8e197c8822368b2
+          git rev-parse HEAD > "$report/source-revision.txt"
+          git fetch --no-tags https://github.com/micropython/micropython.git "$stable"
+          git worktree add --detach "$RUNNER_TEMP/mp129" "$stable"
+          git worktree add --detach "$RUNNER_TEMP/mp130" HEAD
+          grep -qx '#define MICROPY_VERSION_MAJOR 1' "$RUNNER_TEMP/mp130/py/mpconfig.h"
+          grep -qx '#define MICROPY_VERSION_MINOR 30' "$RUNNER_TEMP/mp130/py/mpconfig.h"
+          grep -qx '#define MICROPY_VERSION_MICRO 0' "$RUNNER_TEMP/mp130/py/mpconfig.h"
+          python ports/dos16/prepare_source_129.py --source "$RUNNER_TEMP/mp129" --report-dir "$report/stable-compat" 2>&1 | tee "$report/stable-compat.log"
+          python ports/dos16/prepare_repl_autocomplete_129.py --source "$RUNNER_TEMP/mp129" 2>&1 | tee "$report/repl-compat.log"
+          git -C "$RUNNER_TEMP/mp129" add -A
+          git -C "$RUNNER_TEMP/mp129" diff --cached --binary --full-index > "$report/dos-compat.patch"
+          # Preserve upstream implementation and surface conflicts, never silently drop a DOS hunk.
+          if ! git -C "$RUNNER_TEMP/mp130" apply --3way --index "$report/dos-compat.patch" 2>&1 | tee "$report/preview-compat.log"; then
+            git -C "$RUNNER_TEMP/mp130" status --short > "$report/conflicts.txt"
+            git -C "$RUNNER_TEMP/mp130" diff > "$report/conflict-diff.txt"
+            exit 1
+          fi
+          git -C "$RUNNER_TEMP/mp130" diff --cached --stat > "$report/preview-changes.txt"
+          # The upstream GC scan table replaces the custom 1.29 scan-skip experiment.
+          # Do not apply the pinned 1.29 GC, parser or upstream backport scripts here.
+      - name: Install Open Watcom
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/open-watcom/open-watcom-v2/releases/download/2026-11-01-Build/ow-snapshot.tar.xz -o "$RUNNER_TEMP/ow.tar.xz"
+          mkdir -p "$RUNNER_TEMP/ow"
+          tar -xJf "$RUNNER_TEMP/ow.tar.xz" -C "$RUNNER_TEMP/ow"
+          test -x "$RUNNER_TEMP/ow/binl64/wcc"
+          test -x "$RUNNER_TEMP/ow/binl64/wlink"
+      - name: Compile 8086 preview using upstream GC scan table
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MICROPY_GIT_TAG=v1.30.0-preview
+          export MICROPY_GIT_HASH="$(git rev-parse --short HEAD)"
+          python ports/dos16/build.py --source "$RUNNER_TEMP/mp130" --watcom "$RUNNER_TEMP/ow" --core-version 1.30.0-preview --data-layout far128 --compile-opt all --runtime-profile 2>&1 | tee ports/dos16/build/dev130/build.log
+          test -s ports/dos16/build/py86.exe
+      - name: Install DOSBox Staging
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/dosbox-staging/dosbox-staging/releases/download/v0.83.0/dosbox-staging-linux-x86_64-v0.83.0.tar.xz -o "$RUNNER_TEMP/dosbox.tar.xz"
+          echo "d3a94f7f1c3e68a47ec88d61145506c7904452adb0c9c5928cb8cfe2331d6c5c  $RUNNER_TEMP/dosbox.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/dosbox"
+          tar -xJf "$RUNNER_TEMP/dosbox.tar.xz" -C "$RUNNER_TEMP/dosbox"
+          exe="$(find "$RUNNER_TEMP/dosbox" -type f -name dosbox -print -quit)"
+          test -x "$exe"
+          echo "DOSBOX_STAGING=$exe" >> "$GITHUB_ENV"
+      - name: Native DOS regression
+        shell: bash
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          set -euo pipefail
+          python ports/dos16/run_dos.py --dosbox "$DOSBOX_STAGING" --emulator staging --core-version 1.30.0-preview --timeout 360 2>&1 | tee ports/dos16/build/dev130/dosbox.log
+      - name: Upload development diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PY86-development-diagnostics
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            ports/dos16/build/dev130/**
+            ports/dos16/build/*.log
+            ports/dos16/build/*.map
+            ports/dos16/build/test-results.json
+            ports/dos16/dos-test/*.OUT
+      - name: Upload tested preview executable (not a release)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PY86-1.30-preview
+          path: |
+            ports/dos16/build/py86.exe
+            ports/dos16/build/start86.exe
+            ports/dos16/build/py86-version.txt
+            ports/dos16/build/dev130/source-revision.txt
+          if-no-files-found: error
+          retention-days: 30

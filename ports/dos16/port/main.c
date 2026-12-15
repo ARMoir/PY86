@@ -19,7 +19,9 @@
 #include "py/objlist.h"
 #include "py/builtin.h"
 #include "py86-version.h"
-#if defined(PY86_UPSTREAM_129)
+#if defined(PY86_UPSTREAM_130)
+#define PY86_MP_VERSION "1.30.0-preview"
+#elif defined(PY86_UPSTREAM_129)
 #define PY86_MP_VERSION "1.29.0"
 #else
 #define PY86_MP_VERSION "1.24.1"

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent
 p = argparse.ArgumentParser()
 p.add_argument('--source', type=Path, required=True)
 p.add_argument('--watcom', type=Path, required=True)
-p.add_argument('--core-version', choices=('1.24.1','1.29.0'), default='1.24.1',
+p.add_argument('--core-version', choices=('1.24.1','1.29.0','1.30.0-preview'), default='1.24.1',
                help='Pinned upstream MicroPython core; sets accurate DOS version text')
 p.add_argument('--only', default='')
 p.add_argument('--string-mode', choices=('original', 'char-cache', 'lazy-hash', 'both'),
@@ -116,6 +116,7 @@ flags = ['-q', '-bt=dos', '-0',
          '-dPY86_VM_FAST_UINT=' + str(fast_uint),
          '-dPY86_FAST_READLINE=' + ('1' if args.file_readline_mode == 'fast' else '0'),
          *lookup_flags[args.lookup_mode],
+         *(['-dMICROPY_GC_ENABLE_CONTAINS_NO_GC_POINTERS=1'] if args.core_version == '1.30.0-preview' else []),
          '-dPY86_CHAR_QSTR_CACHE=' + ('1' if args.string_mode in ('char-cache', 'both') else '0'),
          '-dPY86_LAZY_STR_HASH=' + ('1' if args.string_mode in ('lazy-hash', 'both') else '0'),
          '-i=' + str(ROOT / 'port'), '-i=' + str(src), '-i=' + str(build)]
@@ -143,7 +144,9 @@ def per_file_flags(c):
     if c.name == 'main.c':
         if args.repl_keyboard_test:
             selected.append('-dPY86_REPL_KEYBOARD_TEST=1')
-        if args.core_version == '1.29.0':
+        if args.core_version == '1.30.0-preview':
+            selected.append('-dPY86_UPSTREAM_130=1')
+        elif args.core_version == '1.29.0':
             selected.append('-dPY86_UPSTREAM_129=1')
         if args.source_loader == 'direct':
             selected.append('-dPY86_SOURCE_DIRECT=1')

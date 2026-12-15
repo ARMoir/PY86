@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parent
 p = argparse.ArgumentParser()
 p.add_argument('--dosbox', required=True)
 p.add_argument('--emulator', choices=('classic', 'staging'), default='classic')
-p.add_argument('--core-version', choices=('1.24.1','1.29.0'), default='1.24.1',
+p.add_argument('--core-version', choices=('1.24.1','1.29.0','1.30.0-preview'), default='1.24.1',
                help='Version string expected in the optional 1.29.0 migration test')
 p.add_argument('--timeout', type=int, default=120)
 p.add_argument('--repl-tab-test', action='store_true',
