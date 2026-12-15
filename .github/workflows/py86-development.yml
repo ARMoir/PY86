@@ -107,7 +107,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: PY86-1.30-preview
+          name: PY86-experimental-1.30-preview-${{ github.sha }}
           path: |
             ports/dos16/build/py86.exe
             ports/dos16/build/start86.exe
@@ -115,3 +115,37 @@ jobs:
             ports/dos16/build/dev130/source-revision.txt
           if-no-files-found: error
           retention-days: 30
+
+  tag-experimental:
+    name: Mark latest tested experimental build
+    needs: native
+    if: github.ref == 'refs/heads/development' && needs.native.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Move experimental tag to the tested development commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          actual="$(gh api "repos/$GITHUB_REPOSITORY/branches/development" --jq '.commit.sha')"
+          if [ "$actual" != "$GITHUB_SHA" ]; then
+            echo "Skipping experimental tag for superseded development commit $GITHUB_SHA"
+            exit 0
+          fi
+          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/experimental" --jq '.[] | select(.ref == "refs/tags/experimental") | .ref')"
+          if [ -n "$ref" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/experimental" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/experimental -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/experimental" --jq '.object.sha')" = "$GITHUB_SHA"
+          {
+            echo '### Experimental DOS build (not a release)'
+            echo "- Rolling source tag: experimental"
+            echo "- Tested commit: $GITHUB_SHA"
+            echo "- Executables: [Actions artifact]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            echo '- This build is not production-qualified or hardware-validated.'
+          } >> "$GITHUB_STEP_SUMMARY"

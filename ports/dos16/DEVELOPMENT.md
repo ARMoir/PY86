@@ -13,7 +13,7 @@ The `development` branch tracks MicroPython's 1.30.0 preview series. It is not a
 
 The dedicated development workflow builds from the exact branch revision, not the pinned production checkout. It constructs the existing C16 compatibility patch from the qualified 1.29.0 baseline in an isolated worktree and three-way applies it to a second worktree containing the preview source. Any conflicts are failures with diagnostics; they must be resolved explicitly before native testing. It does not apply the 1.29-only parser, custom GC scan-skip/root-batching or already-integrated upstream backports. The official upstream GC scan-table feature is explicitly enabled for this preview target.
 
-A successful Open Watcom build and DOSBox regression will produce a temporary Actions artifact, never a GitHub release. Initial status: upstream merge complete; compilation and native regression pending. DOSBox validation does not replace Tandy/8086 hardware validation.
+A successful Open Watcom build and DOSBox regression will produce a temporary Actions artifact, never a GitHub release. Initial successful preview compilation and DOSBox regression: [run 49655772408](https://github.com/ARMoir/PY86/actions/runs/49655772408). DOSBox validation does not replace Tandy/8086 hardware validation.
 
 ## Ongoing development
 
@@ -34,3 +34,7 @@ The initial preview build (run 49655181949) reached compatibility application bu
 | DOS-specific JSON load, exit/open, REPL builtins, SHA256 word widths, C16 syntax | Retain port compatibility where no equivalent exists. |
 
 The regression harness adds native 24/48/60 KB GC tests covering live object references, buffer growth and JSON, and current integer/string correctness fixes. Old patch files are retained solely for reproducing the pinned baseline. No production changes. New compilation and emulator validation are required before qualifying the preview.
+
+## Experimental build tag
+
+After a successful native build, DOSBox regression and artifact upload, CI updates the lightweight rolling Git tag `experimental` to the tested development commit (only if it is still the branch head). Failed or superseded builds cannot advance the tag. The downloadable binary is a SHA-labeled Actions artifact retained for 30 days, not a GitHub Release. The tag marks source; the binary is downloaded from the corresponding Actions run. It is intentionally outside the production `v0.*` tag namespace, and no production release or release-cleanup rules are changed. The preview banner remains `MicroPython 1.30.0-preview`.
