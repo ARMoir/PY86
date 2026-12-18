@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: py86-development-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   native:
@@ -103,28 +103,34 @@ jobs:
             ports/dos16/build/*.map
             ports/dos16/build/test-results.json
             ports/dos16/dos-test/*.OUT
-      - name: Upload tested preview executable (not a release)
-        if: success()
+      - name: Package full DOS development distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          python ports/dos16/package.py
+          unzip -t ports/dos16/dist/PY86.zip
+          cp ports/dos16/dist/PY86.zip ports/dos16/dist/PY86-development.zip
+
+      - name: Upload full tested development distribution
         uses: actions/upload-artifact@v4
         with:
-          name: PY86-experimental-1.30-preview-${{ github.sha }}
-          path: |
-            ports/dos16/build/py86.exe
-            ports/dos16/build/start86.exe
-            ports/dos16/build/py86-version.txt
-            ports/dos16/build/dev130/source-revision.txt
+          name: PY86-development-${{ github.sha }}
+          path: ports/dos16/dist/PY86-development.zip
           if-no-files-found: error
           retention-days: 30
 
-  tag-experimental:
-    name: Mark latest tested experimental build
+  publish-experimental:
+    name: Publish latest tested experimental distribution
     needs: native
     if: github.ref == 'refs/heads/development' && needs.native.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Move experimental tag to the tested development commit
+      - uses: actions/download-artifact@v4
+        with:
+          name: PY86-development-${{ github.sha }}
+      - name: Publish rolling experimental prerelease
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -132,20 +138,25 @@ jobs:
           set -euo pipefail
           actual="$(gh api "repos/$GITHUB_REPOSITORY/branches/development" --jq '.commit.sha')"
           if [ "$actual" != "$GITHUB_SHA" ]; then
-            echo "Skipping experimental tag for superseded development commit $GITHUB_SHA"
+            echo "Skipping superseded development commit $GITHUB_SHA"
             exit 0
           fi
+          unzip -t PY86-development.zip
+          tag="experimental"
+          notes="MicroPython 1.30.0 preview. Full DOS distribution from development commit $GITHUB_SHA. DOS regression passed; not production-qualified or hardware-validated."
           ref="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/experimental" --jq '.[] | select(.ref == "refs/tags/experimental") | .ref')"
           if [ -n "$ref" ]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/experimental" -f sha="$GITHUB_SHA" -F force=true >/dev/null
           else
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/experimental -f sha="$GITHUB_SHA" >/dev/null
           fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" PY86-development.zip --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$tag" --title "PY86 Development (1.30 preview)" --notes "$notes" --prerelease --latest=false --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" PY86-development.zip --verify-tag --title "PY86 Development (1.30 preview)" --notes "$notes" --prerelease --latest=false --repo "$GITHUB_REPOSITORY"
+          fi
+          mkdir verification
+          gh release download "$tag" --pattern PY86-development.zip --dir verification --repo "$GITHUB_REPOSITORY"
+          cmp PY86-development.zip verification/PY86-development.zip
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/experimental" --jq '.object.sha')" = "$GITHUB_SHA"
-          {
-            echo '### Experimental DOS build (not a release)'
-            echo "- Rolling source tag: experimental"
-            echo "- Tested commit: $GITHUB_SHA"
-            echo "- Executables: [Actions artifact]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
-            echo '- This build is not production-qualified or hardware-validated.'
-          } >> "$GITHUB_STEP_SUMMARY"
