@@ -1,4 +1,4 @@
-name: Py86 1.29.0 1KA data-aware GC master release (single retained release)
+name: Py86 1.29.0 1KA data-aware GC master release (single retained stable release)
 
 on:
   push:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   package:
     if: github.ref == 'refs/heads/master'
-    name: Build, validate, release 1.29.0/1KA data-aware GC and purge older releases
+    name: Build, validate, release 1.29.0/1KA data-aware GC and purge older stable releases
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -349,7 +349,7 @@ jobs:
           test "$tag_sha" = "$GITHUB_SHA"
           echo "PASS GitHub release asset and tag match tested master SHA $GITHUB_SHA"
 
-      - name: Permanently delete EVERY older GitHub Release, its assets and its release tag
+      - name: Delete older stable Py86 releases and tags
         if: steps.current_head.outputs.publish == 'true'
         shell: bash
         env:
@@ -358,7 +358,7 @@ jobs:
           set -euo pipefail
           mapfile -t obsolete < <(
             gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              --jq '.[].tag_name' | grep -vxF -- "$PY86_TAG" || true
+              --jq '.[] | select(.prerelease == false and (.tag_name | startswith("v0."))) | .tag_name' | grep -vxF -- "$PY86_TAG" || true
           )
           echo "Deleting ${#obsolete[@]} obsolete GitHub releases and their tags."
           for tag in "${obsolete[@]}"; do
@@ -378,7 +378,7 @@ jobs:
             fi
           done
           mapfile -t remaining < <(
-            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease == false and (.tag_name | startswith("v0."))) | .tag_name'
           )
           if [ "${#remaining[@]}" -ne 1 ] || [ "${remaining[0]}" != "$PY86_TAG" ]; then
             printf 'Unexpected releases remaining: %s\n' "${remaining[*]}"
@@ -414,5 +414,5 @@ jobs:
             echo "::error::Obsolete Py86 version tags remain: ${version_refs_after[*]}"
             exit 1
           fi
-          echo "PASS: one GitHub release, one associated release tag, and no older release downloads"
+          echo "PASS: one stable Py86 release and one stable version tag"
           echo "Only release retained: $PY86_TAG" >> "$GITHUB_STEP_SUMMARY"
